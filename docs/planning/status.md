@@ -21,11 +21,12 @@ _Last updated: 2026-07-26_
    units, charts.
 
 ## Blocked / needs a human
-- **CI auto-deploy needs GitHub secrets.** D1 is provisioned (`wrangler.jsonc`
-  has the real `database_id`) and the app is deployed manually. For the CI
-  deploy-on-merge job to run, add `CLOUDFLARE_API_TOKEN` and
-  `CLOUDFLARE_ACCOUNT_ID` as GitHub Actions secrets (least-privilege: Workers +
-  D1). Without them the deploy job skips cleanly; `main` stays green.
+- **Workers Builds token needs D1: Edit** so `main` builds can apply
+  migrations (`docs/deployment.md`).
+- **Branch protection on `main`** (require `verify` + review).
+- **R2 trace secrets** (`R2_TRACES_ACCESS_KEY_ID`, `R2_TRACES_SECRET_ACCESS_KEY`,
+  `R2_TRACES_S3_API`) as repo secrets, for hosted trace links. Until then CI
+  keeps failing traces as a 3-day artifact.
 
 ## Provisioning / deploy (done; recorded for reproducibility)
 ```bash

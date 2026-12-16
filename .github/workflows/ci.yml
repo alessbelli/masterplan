@@ -14,6 +14,14 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # pull-requests: write lets "Share traces" keep its PR comment and the
+    # description's proof block current.
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      HAS_R2: ${{ secrets.R2_TRACES_ACCESS_KEY_ID != '' }}
     steps:
       - uses: actions/checkout@v4
       # pnpm version comes from package.json "packageManager"; don't also pass
@@ -36,17 +44,45 @@ jobs:
       - name: E2E (Playwright, web)
         run: pnpm test:e2e
 
-      # Reviewers can open the trace/report from the PR without running a server.
-      # (Artifact = secure; download + drag onto trace.playwright.dev. guidance/04.)
-      - name: Upload Playwright artifacts
-        if: always()
+      # One-click proof: failing traces, plus the PR's named proof spec, go to
+      # the private `e2e-traces` R2 bucket with a 3-day link into
+      # trace.playwright.dev, written into the job summary, a PR comment and the
+      # description's proof block. Skips cleanly without the R2_TRACES_* secrets;
+      # a hosting hiccup never fails CI. (product-builder guidance/04.)
+      # Why not an Actions artifact: tabaq's ~100 MB report per run filled the
+      # repo's Actions storage (tabaq#51).
+      - name: Share traces
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          R2_TRACES_ACCESS_KEY_ID: ${{ secrets.R2_TRACES_ACCESS_KEY_ID }}
+          R2_TRACES_SECRET_ACCESS_KEY: ${{ secrets.R2_TRACES_SECRET_ACCESS_KEY }}
+          R2_TRACES_S3_API: ${{ secrets.R2_TRACES_S3_API }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TRACES_SCOPE: failed
+        run: node scripts/share-traces.mjs
+
+      # Fallback while the R2 secrets aren't set: keep only failing traces, briefly.
+      - name: Upload failing traces (no R2 secrets)
+        if: ${{ failure() && env.HAS_R2 != 'true' }}
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-traces
-          path: |
-            e2e/traces/**/trace.zip
-            e2e/playwright-report/**
+          name: failing-traces
+          path: e2e/traces/tmp/**/trace.zip
+          retention-days: 3
           if-no-files-found: ignore
+
+      # A PR that adds or changes an e2e spec must show one of them passing, as
+      # the trace link in its description's proof block. Warns only without R2.
+      - name: Proof check
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          R2_TRACES_ACCESS_KEY_ID: ${{ secrets.R2_TRACES_ACCESS_KEY_ID }}
+        run: node scripts/check-proof.mjs
 
 # Deployment is NOT done here.
 #
@@ -55,9 +91,9 @@ jobs:
 #   * push to `main`     -> production deploy (`wrangler deploy`)
 #   * push to any branch -> preview version   (`wrangler versions upload`)
 #
-# The build command must include `pnpm build:client` (esbuild bundles the client
-# into public/) before wrangler deploy. That keeps CLOUDFLARE_API_TOKEN out of
-# GitHub Actions entirely.
+# wrangler.jsonc's build.command (scripts/wrangler-build.mjs) migrates D1 on
+# `main` and bundles the client, so Workers Builds runs on stock settings and
+# CLOUDFLARE_API_TOKEN stays out of GitHub Actions entirely.
 #
 # What protects production is BRANCH PROTECTION on `main` (require `verify` + a
 # review) — Workers Builds does not wait for this run.

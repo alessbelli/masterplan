@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { log } from "./log";
+import { MIGRATIONS } from "./migrations";
 import { dayMacros, type Per100 } from "./domain/macros";
 import { optimizeDay, type OptimizeItem } from "./domain/optimize";
 import { shoppingRollup, type ShoppingSourceItem } from "./domain/shopping";
@@ -8,6 +9,8 @@ import { uiCatalog } from "./domain/i18n";
 
 export interface Env {
   DB: D1Database;
+  /** version_metadata binding: which deployed version served the request. */
+  WORKER_VERSION?: WorkerVersionMetadata;
 }
 type Vars = { ws: string; locale: string };
 
@@ -54,7 +57,28 @@ app.use("*", async (c, next) => {
     path: new URL(c.req.url).pathname,
     status: c.res.status,
     ms,
+    version: c.env.WORKER_VERSION?.id,
   });
+});
+
+// Client-error beacon: the page reports uncaught errors here so browser
+// failures show up in Workers Logs next to server ones. Bounded, never stored.
+app.post("/client-error", async (c) => {
+  let body: Record<string, unknown> = {};
+  try {
+    body = await c.req.json();
+  } catch {
+    /* empty or not JSON */
+  }
+  const str = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : undefined);
+  log("client.error", {
+    message: str(body.message, 500),
+    source: str(body.source, 200),
+    line: typeof body.line === "number" ? body.line : undefined,
+    stack: str(body.stack, 2000),
+    version: c.env.WORKER_VERSION?.id,
+  });
+  return c.body(null, 204);
 });
 
 // Every /api request gets a workspace (created on first visit); no signup.
@@ -76,13 +100,24 @@ app.use("/api/*", async (c, next) => {
   return next();
 });
 
+// Liveness + schema check: 503 when D1 is unreachable or when the database is
+// missing a migration this code needs (the deploy skipped its migrations).
 app.get("/health", async (c) => {
   try {
     await c.env.DB.prepare("SELECT 1").first();
-    return c.json({ ok: true });
   } catch {
     return c.json({ ok: false, error: "db_unreachable" }, 503);
   }
+  let applied: string[] = [];
+  try {
+    const rows = await c.env.DB.prepare("SELECT name FROM d1_migrations ORDER BY id").all<{ name: string }>();
+    applied = rows.results.map((r) => r.name);
+  } catch {
+    /* no migrations table yet */
+  }
+  const missing = MIGRATIONS.filter((m) => !applied.includes(m));
+  if (missing.length) return c.json({ ok: false, error: "migrations_pending", missing }, 503);
+  return c.json({ ok: true, migrations: applied.length });
 });
 
 app.get("/api/i18n", (c) => c.json({ locale: c.get("locale"), strings: uiCatalog(c.get("locale")) }));
