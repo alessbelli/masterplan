@@ -3,11 +3,19 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "masterplan",
   "main": "src/index.ts",
-  "compatibility_date": "2025-07-01",
+  "compatibility_date": "2026-07-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true
   },
+  // Runs before every deploy, versions upload and dev: migrates D1 (Workers
+  // Builds only) and bundles the client. See scripts/wrangler-build.mjs.
+  "build": {
+    "command": "node scripts/wrangler-build.mjs",
+    "watch_dir": "src"
+  },
+  // Logs name the deployed version (WORKER_VERSION.id).
+  "version_metadata": { "binding": "WORKER_VERSION" },
   "assets": {
     "directory": "./public"
   },

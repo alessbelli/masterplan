@@ -37,7 +37,9 @@ PLAYWRIGHT_CHROMIUM_PATH=/opt/pw-browsers/chromium pnpm test:e2e
   set macro targets, plan recipes into the week, expand a day, and run the LP
   **optimizer** (own tiny simplex) to hit macros within tolerance.
 - `/api/shopping` — grams per food across the week, grouped by category.
-- `GET /health` — liveness; pings D1. Anonymous per-workspace (cookie), no signup.
+- `GET /health` — liveness; pings D1 and checks every migration is applied.
+- `POST /client-error` — the page's uncaught-error beacon.
+- Anonymous per-workspace (cookie), no signup.
 
 Every request emits one structured JSON log line with a correlation id.
 
@@ -50,15 +52,17 @@ public/        Single-page UI
 migrations/    D1 schema   db/seed-reference.sql  generated catalog seed
 fixtures/      Catalog + golden scenario (also test data)
 test/ e2e/     Vitest (real local D1) + one Playwright spec/trace
-docs/          spec.md, build-plan.md, roadmap, status, decisions
+scripts/      wrangler build step, seed generator, CI trace proof
+docs/         spec.md, build-plan.md, roadmap, status, decisions, learnings
 ```
 
 ## Deploy
 
-Already deployed (see `docs/planning/status.md` for the exact commands). The D1
-`database_id` is in `wrangler.jsonc` (an identifier, not a secret). CI deploys on
-merge to `main`, gated on `CLOUDFLARE_API_TOKEN`; add it as a GitHub Actions
-secret to enable auto-deploy.
+Workers Builds deploys `main` with stock settings. `wrangler.jsonc`'s
+`build.command` (`scripts/wrangler-build.mjs`) applies D1 migrations first, then
+bundles the client, so a deploy never ships without either. GitHub Actions only
+verifies and holds no Cloudflare token. The D1 `database_id` in `wrangler.jsonc`
+is an identifier, not a secret. Details: [`docs/deployment.md`](docs/deployment.md).
 
 ## Status
 

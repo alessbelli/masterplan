@@ -14,7 +14,8 @@ public/planner-core.js
 # Playwright
 test-results/
 playwright-report/
-e2e/traces/tmp/
+e2e/traces/
+e2e/playwright-report/
 
 # OS / editor
 .DS_Store

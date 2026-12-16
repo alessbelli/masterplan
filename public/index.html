@@ -78,6 +78,14 @@
       </section>
     </main>
 
+    <script>
+      // Report uncaught errors to the Worker (/client-error → Workers Logs).
+      (() => {
+        const send = (d) => navigator.sendBeacon?.("/client-error", new Blob([JSON.stringify(d)], { type: "application/json" }));
+        addEventListener("error", (e) => send({ message: e.message, source: e.filename, line: e.lineno, stack: e.error?.stack }));
+        addEventListener("unhandledrejection", (e) => send({ message: String(e.reason?.message ?? e.reason), stack: e.reason?.stack }));
+      })();
+    </script>
     <script type="module">
       import { dayMacros, optimizeDay, shoppingRollup } from "./planner-core.js";
       const MN = { kcal: "Calories", protein: "Protein", fat: "Fat", carb: "Carbs" };
